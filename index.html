@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>UK Car TCO Calculator (£) - Miles + Monthly + Graphs</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 1000px;
+      margin: 40px auto;
+      padding: 20px;
+      background: #f5f7fa;
+    }
+    h1 { text-align: center; color: #2c3e50; }
+    .calculator {
+      background: white;
+      padding: 30px;
+      border-radius: 12px;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+    }
+    label {
+      display: block;
+      margin: 15px 0 5px;
+      font-weight: bold;
+      color: #34495e;
+    }
+    input, select {
+      width: 100%;
+      padding: 10px;
+      border: 2px solid #ddd;
+      border-radius: 8px;
+      font-size: 16px;
+    }
+    input:focus, select:focus { border-color: #3498db; outline: none; }
+    
+    .finance-section {
+      background: #f8f9fa;
+      padding: 15px;
+      border-radius: 8px;
+      margin: 10px 0;
+      display: none;
+    }
+    button {
+      margin-top: 25px;
+      width: 100%;
+      padding: 14px;
+      background: #3498db;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      font-size: 18px;
+      cursor: pointer;
+    }
+    button:hover { background: #2980b9; }
+
+    .result {
+      margin-top: 30px;
+      padding: 25px;
+      background: #ecf0f1;
+      border-radius: 10px;
+    }
+    .result h2 { margin-top: 0; color: #2c3e50; }
+    
+    .breakdown {
+      background: white;
+      padding: 18px;
+      border-radius: 8px;
+      margin: 20px 0;
+    }
+    .breakdown table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .breakdown th, .breakdown td {
+      padding: 10px;
+      text-align: left;
+      border-bottom: 1px solid #ddd;
+    }
+    .breakdown th { background: #f1f1f1; }
+    .total-row { font-weight: bold; background: #e8f5e9; }
+
+    .highlight {
+      font-size: 22px;
+      font-weight: bold;
+      padding: 15px;
+      border-radius: 8px;
+      margin: 15px 0;
+    }
+    .total-with { background: #ffebee; color: #c62828; }
+    .total-without { background: #e8f5e9; color: #2e7d32; }
+
+    .graph-container {
+      background: white;
+      padding: 20px;
+      border-radius: 8px;
+      margin: 25px 0;
+    }
+    canvas { max-width: 100%; height: 320px !important; }
+  </style>
+</head>
+<body>
+  <h1>UK Car TCO Calculator (£) - Miles + Monthly + Graphs</h1>
+  
+  <div class="calculator">
+    <label for="carPrice">Purchase Price of the Car (£)</label>
+    <input type="number" id="carPrice" value="28000">
+
+    <label for="paymentMethod">Payment Method</label>
+    <select id="paymentMethod" onchange="toggleFinanceFields()">
+      <option value="cash">Paid in Full (Cash)</option>
+      <option value="finance">Financed with a Loan</option>
+    </select>
+
+    <div id="financeFields" class="finance-section">
+      <label for="downPayment">Down Payment (£)</label>
+      <input type="number" id="downPayment" value="5000">
+
+      <label for="loanTerm">Loan Term (years)</label>
+      <input type="number" id="loanTerm" value="5" step="0.5">
+
+      <label for="interestRate">Annual Interest Rate (%)</label>
+      <input type="number" id="interestRate" value="6.5" step="0.1">
+    </div>
+
+    <label for="mpg">Average Fuel Efficiency (MPG)</label>
+    <input type="number" id="mpg" value="28" step="0.1">
+
+    <label for="tankLitres">Fuel Tank Capacity (Litres)</label>
+    <input type="number" id="tankLitres" value="50">
+
+    <label for="fuelCost">Fuel Cost per Litre (£)</label>
+    <input type="number" id="fuelCost" value="1.45" step="0.01">
+
+    <label for="annualMiles">Annual Distance Driven (miles)</label>
+    <input type="number" id="annualMiles" value="10000">
+
+    <label for="years">Number of Years of Ownership</label>
+    <input type="number" id="years" value="5">
+
+    <label for="roadTax">Annual Road Tax / VED (£)</label>
+    <input type="number" id="roadTax" value="180">
+
+    <label for="maintenance">Annual Maintenance Costs (£)</label>
+    <input type="number" id="maintenance" value="450">
+
+    <label for="mot">Annual MOT Test Cost (£)</label>
+    <input type="number" id="mot" value="55">
+
+    <label for="insurance">Annual Insurance (£)</label>
+    <input type="number" id="insurance" value="650">
+
+    <label for="breakdown">Annual Breakdown Cover (£)</label>
+    <input type="number" id="breakdown" value="80" placeholder="e.g. 80">
+
+    <button onclick="calculateTCO()">Calculate Total Cost of Ownership</button>
+
+    <div class="result" id="result" style="display: none;">
+      <h2>Results</h2>
+      <div id="output"></div>
+
+      <div class="graph-container">
+        <h3>Spend by Year</h3>
+        <canvas id="yearlyChart"></canvas>
+      </div>
+
+      <div class="graph-container">
+        <h3>Average Monthly Running Costs</h3>
+        <canvas id="monthlyChart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let yearlyChartInstance = null;
+    let monthlyChartInstance = null;
+
+    function toggleFinanceFields() {
+      const isFinance = document.getElementById('paymentMethod').value === 'finance';
+      document.getElementById('financeFields').style.display = isFinance ? 'block' : 'none';
+    }
+
+    function calculateTCO() {
+      const carPrice = parseFloat(document.getElementById('carPrice').value) || 0;
+      const paymentMethod = document.getElementById('paymentMethod').value;
+      const mpg = parseFloat(document.getElementById('mpg').value) || 0;
+      const fuelCostPerLitre = parseFloat(document.getElementById('fuelCost').value) || 0;
+      const annualMiles = parseFloat(document.getElementById('annualMiles').value) || 0;
+      const years = parseFloat(document.getElementById('years').value) || 0;
+
+      const roadTax = parseFloat(document.getElementById('roadTax').value) || 0;
+      const maintenance = parseFloat(document.getElementById('maintenance').value) || 0;
+      const mot = parseFloat(document.getElementById('mot').value) || 0;
+      const insurance = parseFloat(document.getElementById('insurance').value) || 0;
+      const breakdown = parseFloat(document.getElementById('breakdown').value) || 0;
+
+      let carCost = carPrice;
+
+      if (paymentMethod === 'finance') {
+        const downPayment = parseFloat(document.getElementById('downPayment').value) || 0;
+        const loanTermYears = parseFloat(document.getElementById('loanTerm').value) || 0;
+        const interestRate = parseFloat(document.getElementById('interestRate').value) || 0;
+
+        const loanAmount = carPrice - downPayment;
+        if (loanAmount <= 0) {
+          alert("Down payment cannot exceed the car price.");
+          return;
+        }
+
+        const monthlyRate = interestRate / 100 / 12;
+        const months = loanTermYears * 12;
+        let totalRepayments = loanAmount;
+
+        if (monthlyRate > 0) {
+          const x = Math.pow(1 + monthlyRate, months);
+          const monthlyPayment = loanAmount * monthlyRate * x / (x - 1);
+          totalRepayments = monthlyPayment * months;
+        }
+        carCost = downPayment + totalRepayments;
+      }
+
+      // Fuel calculations
+      const gallonsPerMile = 1 / mpg;
+      const litresPerGallon = 4.54609;
+      const annualFuelCost = (annualMiles * gallonsPerMile * litresPerGallon) * fuelCostPerLitre;
+
+      const totalFixedAnnual = roadTax + maintenance + mot + insurance + breakdown;
+      const totalRunningAnnual = annualFuelCost + totalFixedAnnual;
+
+      const monthlyFuelCost = annualFuelCost / 12;
+      const monthlyFixed = totalFixedAnnual / 12;
+      const totalRunningMonthly = totalRunningAnnual / 12;
+
+      const totalFixedCosts = totalFixedAnnual * years;
+      const totalFuelCost = annualFuelCost * years;
+      const totalTCOWithCar = carCost + totalFuelCost + totalFixedCosts;
+      const totalTCOWithoutCar = totalFuelCost + totalFixedCosts;
+
+      const avgAnnualWith = totalTCOWithCar / years;
+      const avgMonthlyWith = totalTCOWithCar / (years * 12);
+      const avgAnnualWithout = totalTCOWithoutCar / years;
+      const avgMonthlyWithout = totalTCOWithoutCar / (years * 12);
+
+      // Finance HTML
+      let financeHTML = paymentMethod === 'cash' 
+        ? `<p><strong>Payment:</strong> Paid in Full (Cash)</p>`
+        : `
+          <p><strong>Total Paid for Car (incl. interest):</strong> £${carCost.toLocaleString(2)}</p>
+          <p><strong>Interest Paid:</strong> £${(carCost - carPrice).toFixed(2)}</p>
+        `;
+
+      // Text output
+      const outputHTML = `
+        ${financeHTML}
+        <p><strong>Total Distance:</strong> ${ (annualMiles * years).toLocaleString() } miles over ${years} years</p>
+        <p><strong>Fuel Efficiency:</strong> ${mpg} MPG</p>
+
+        <div class="breakdown">
+          <h3>Annual Running Costs Breakdown</h3>
+          <table>
+            <tr><th>Cost Type</th><th>Per Year (£)</th></tr>
+            <tr><td>Fuel</td><td>£${annualFuelCost.toFixed(2)}</td></tr>
+            <tr><td>Road Tax (VED)</td><td>£${roadTax.toFixed(2)}</td></tr>
+            <tr><td>Insurance</td><td>£${insurance.toFixed(2)}</td></tr>
+            <tr><td>MOT Test</td><td>£${mot.toFixed(2)}</td></tr>
+            <tr><td>Maintenance</td><td>£${maintenance.toFixed(2)}</td></tr>
+            <tr><td>Breakdown Cover</td><td>£${breakdown.toFixed(2)}</td></tr>
+            <tr class="total-row"><td><strong>Total Annual Running Costs</strong></td><td><strong>£${totalRunningAnnual.toFixed(2)}</strong></td></tr>
+          </table>
+        </div>
+
+        <div class="breakdown">
+          <h3>Monthly Running Costs Breakdown</h3>
+          <table>
+            <tr><th>Cost Type</th><th>Per Month (£)</th></tr>
+            <tr><td>Fuel</td><td>£${monthlyFuelCost.toFixed(2)}</td></tr>
+            <tr><td>Road Tax (VED)</td><td>£${(roadTax/12).toFixed(2)}</td></tr>
+            <tr><td>Insurance</td><td>£${(insurance/12).toFixed(2)}</td></tr>
+            <tr><td>MOT Test</td><td>£${(mot/12).toFixed(2)}</td></tr>
+            <tr><td>Maintenance</td><td>£${(maintenance/12).toFixed(2)}</td></tr>
+            <tr><td>Breakdown Cover</td><td>£${(breakdown/12).toFixed(2)}</td></tr>
+            <tr class="total-row"><td><strong>Total Monthly Running Costs</strong></td><td><strong>£${totalRunningMonthly.toFixed(2)}</strong></td></tr>
+          </table>
+        </div>
+
+        <div class="highlight total-with">
+          Total TCO <strong>including</strong> car purchase:<br>
+          £${totalTCOWithCar.toLocaleString(2)} 
+          <small>(£${avgAnnualWith.toLocaleString(2)} /year • £${avgMonthlyWith.toFixed(2)} /month)</small>
+        </div>
+
+        <div class="highlight total-without">
+          Total Running Costs <strong>excluding</strong> car purchase:<br>
+          £${totalTCOWithoutCar.toLocaleString(2)} 
+          <small>(£${avgAnnualWithout.toLocaleString(2)} /year • £${avgMonthlyWithout.toFixed(2)} /month)</small>
+        </div>
+      `;
+
+      document.getElementById('output').innerHTML = outputHTML;
+      document.getElementById('result').style.display = 'block';
+
+      // Generate Graphs
+      createYearlyGraph(years, annualFuelCost, totalFixedAnnual, carCost);
+      createMonthlyGraph(annualFuelCost, totalFixedAnnual, breakdown);
+    }
+
+    function createYearlyGraph(years, annualFuel, annualFixed, carCost) {
+      const ctx = document.getElementById('yearlyChart');
+      if (yearlyChartInstance) yearlyChartInstance.destroy();
+
+      const labels = [];
+      const yearlySpend = [];
+      const cumulative = [];
+      let cum = carCost;
+
+      for (let y = 1; y <= years; y++) {
+        labels.push(`Year ${y}`);
+        const yearSpend = annualFuel + annualFixed;
+        yearlySpend.push(yearSpend);
+        cum += yearSpend;
+        cumulative.push(cum);
+      }
+
+      yearlyChartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: labels,
+          datasets: [
+            {
+              label: 'Yearly Running Cost (£)',
+              data: yearlySpend,
+              backgroundColor: '#3498db'
+            },
+            {
+              label: 'Cumulative Total (£)',
+              data: cumulative,
+              type: 'line',
+              borderColor: '#e74c3c',
+              borderWidth: 3,
+              tension: 0.1,
+              yAxisID: 'y1'
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          scales: {
+            y: { beginAtZero: true, title: { display: true, text: 'Yearly Spend (£)' } },
+            y1: { position: 'right', beginAtZero: true, title: { display: true, text: 'Cumulative Total (£)' } }
+          }
+        }
+      });
+    }
+
+    function createMonthlyGraph(annualFuel, annualFixed, breakdown) {
+      const ctx = document.getElementById('monthlyChart');
+      if (monthlyChartInstance) monthlyChartInstance.destroy();
+
+      const categories = ['Fuel', 'Road Tax', 'Insurance', 'MOT', 'Maintenance', 'Breakdown Cover'];
+      const values = [
+        annualFuel / 12,
+        annualFixed / 12 - (breakdown / 12), // wait, better split properly
+        // Actually split fixed without breakdown for clarity, but simple stack:
+        annualFuel / 12,
+        (annualFixed - breakdown) / 12 * 0.25, // rough split - not exact, but for demo we use real
+        // Better: use real values
+      ];
+
+      // Correct monthly values
+      const monthlyValues = [
+        (annualFuel / 12),
+        (roadTax ? document.getElementById('roadTax').value / 12 : 0), // but to avoid re-query, we approximate from totals
+        // Simpler accurate way:
+      ];
+
+      // Re-calculate properly for chart
+      const roadTaxM = parseFloat(document.getElementById('roadTax').value) / 12 || 0;
+      const insM = parseFloat(document.getElementById('insurance').value) / 12 || 0;
+      const motM = parseFloat(document.getElementById('mot').value) / 12 || 0;
+      const maintM = parseFloat(document.getElementById('maintenance').value) / 12 || 0;
+      const breakM = parseFloat(document.getElementById('breakdown').value) / 12 || 0;
+      const fuelM = annualFuel / 12;
+
+      const monthlyChartData = [fuelM, roadTaxM, insM, motM, maintM, breakM];
+
+      monthlyChartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: categories,
+          datasets: [{
+            label: 'Average Monthly Cost (£)',
+            data: monthlyChartData,
+            backgroundColor: ['#3498db', '#9b59b6', '#e67e22', '#1abc9c', '#f1c40f', '#e74c3c']
+          }]
+        },
+        options: {
+          responsive: true,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true } }
+        }
+      });
+    }
+
+    document.addEventListener('keypress', (e) => { if (e.key === 'Enter') calculateTCO(); });
+    window.onload = toggleFinanceFields;
+  </script>
+</body>
+</html>
